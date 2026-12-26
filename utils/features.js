@@ -5,19 +5,55 @@ import mongoose from 'mongoose';
 import { v4 as uuid } from 'uuid';
 import { getSockets } from './helper.js';
 
-// Function to connect to the MongoDB database
-const connectDB = (uri) => {
-  mongoose
-    .connect(uri, { dbName: 'Groove' })
-    .then((data) =>
-      console.log(`✅ MongoDB connected with server: ${data.connection.host}`)
-    )
-    .catch((err) => {
-      throw err;
+let reconnectTimer = null;
+let isConnecting = false;
+
+// Keep the API process alive if MongoDB is temporarily unreachable.
+// Mongoose will also handle reconnections after an established connection drops.
+const connectDB = async (uri) => {
+  if (!uri) {
+    console.error('❌ MONGO_URI is missing. Database features are unavailable.');
+    return false;
+  }
+
+  if (mongoose.connection.readyState === 1) return true;
+  if (isConnecting) return false;
+
+  isConnecting = true;
+  try {
+    await mongoose.connect(uri, {
+      dbName: 'Groove',
+      serverSelectionTimeoutMS: 10000,
+      connectTimeoutMS: 10000,
     });
+    console.log(`✅ MongoDB connected with server: ${mongoose.connection.host}`);
+    if (reconnectTimer) {
+      clearInterval(reconnectTimer);
+      reconnectTimer = null;
+    }
+    return true;
+  } catch (err) {
+    console.error('❌ MongoDB connection failed:', err.message);
+    if (!reconnectTimer) {
+      reconnectTimer = setInterval(() => {
+        if (mongoose.connection.readyState !== 1) {
+          connectDB(uri).catch((retryError) =>
+            console.error('MongoDB retry failed:', retryError.message)
+          );
+        } else {
+          clearInterval(reconnectTimer);
+          reconnectTimer = null;
+        }
+      }, 15000);
+      reconnectTimer.unref?.();
+    }
+    return false;
+  } finally {
+    isConnecting = false;
+  }
 };
 
-// ✅ Fixed sendToken function
+// Fixed sendToken function
 const sendToken = (res, user, code, message) => {
   const token = jwt.sign({ _id: user._id }, process.env.JWT_SECRET);
 
@@ -27,8 +63,8 @@ const sendToken = (res, user, code, message) => {
     .status(code)
     .cookie('Groove-token', token, {
       maxAge: 15 * 24 * 60 * 60 * 1000,
-      sameSite: isProduction ? 'none' : 'lax',  // 'lax' works locally without HTTPS
-      secure: isProduction,                    // only secure in production
+      sameSite: isProduction ? 'none' : 'lax',
+      secure: isProduction,
       httpOnly: true,
     })
     .json({
@@ -38,14 +74,14 @@ const sendToken = (res, user, code, message) => {
     });
 };
 
-
-// Function to emit an event to the client (placeholder)
+// Function to emit an event to the client
 const emitEvent = (req, event, users, data) => {
   let io = req.app.get('io');
   const userSocket = getSockets(users);
   io.to(userSocket).emit(event, data);
   console.log('📢 Emitting event:', event);
 };
+
 const uploadFilesToCloudinary = async (files = []) => {
   const uploadPromises = files.map((file) => {
     return new Promise((resolve, reject) => {
@@ -68,7 +104,7 @@ const uploadFilesToCloudinary = async (files = []) => {
     const results = await Promise.all(uploadPromises);
     return results.map((result) => ({
       public_id: result.public_id,
-      url: result.secure_url, // ✅ This must exist
+      url: result.secure_url,
     }));
   } catch (error) {
     console.error('❌ Cloudinary Upload Error:', error);
