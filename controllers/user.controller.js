@@ -15,11 +15,9 @@ import { ErrorHandler } from "../utils/utility.js";
 // New User controller function
 const newUser = async (req, res, next) => {
   try {
-    const { name, username, password, email } = req.body;
+    const { name, password, email } = req.body;
+    const username = req.body.username?.trim();
     const file = req.file;
-
-    console.log("📥 req.body:", req.body);
-    console.log("📎 req.file:", file);
 
     if (!file) {
       return next(new ErrorHandler("Please upload a file", 400));
@@ -33,7 +31,7 @@ const newUser = async (req, res, next) => {
     };
 
     const user = await User.create({
-      name,
+      name: name?.trim(),
       username,
       password,
       email,
@@ -53,23 +51,24 @@ const newUser = async (req, res, next) => {
 // Login user controller function
 const login = async (req, res) => {
   try {
-    const { username, password } = req.body;
-    console.log("📥 Login attempt for username:", username);
+    const username = req.body.username?.trim();
+    const { password } = req.body;
+
+    if (!username) {
+      return res.status(400).json({ message: "Please enter a username" });
+    }
 
     const user = await User.findOne({ username }).select("+password");
 
     if (!user) {
-      console.log("❌ User not found in DB.");
       return res.status(404).json({ message: "User not found" });
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      console.log("❌ Incorrect password");
       return res.status(400).json({ message: "Invalid password" });
     }
 
-    console.log("🎉 Login successful, sending token...");
     sendToken(res, user, 200, `Welcome back, ${user.name}`);
   } catch (error) {
     console.error("❌ Login error:", error);
@@ -253,14 +252,16 @@ const getAllNotification = async (req, res) => {
       "name avatar"
     );
 
-    const allRequests = requestDoc.map(({ _id, sender }) => ({
-      _id,
-      sender: {
-        _id: sender._id,
-        name: sender.name,
-        avatar: sender.avatar.url,
-      },
-    }));
+    const allRequests = requestDoc
+      .filter(({ sender }) => Boolean(sender))
+      .map(({ _id, sender }) => ({
+        _id,
+        sender: {
+          _id: sender._id,
+          name: sender.name,
+          avatar: sender.avatar?.url || "",
+        },
+      }));
 
     return res.status(200).json({ allRequests });
   } catch (error) {
@@ -286,7 +287,7 @@ const getMyFriends = async (req, res) => {
         friendMap.set(otherMember._id.toString(), {
           _id: otherMember._id,
           name: otherMember.name,
-          avatar: otherMember.avatar.url,
+          avatar: otherMember.avatar?.url || "",
         });
       }
     });
