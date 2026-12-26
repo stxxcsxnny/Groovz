@@ -123,7 +123,7 @@ const searchUser = async (req, res) => {
     }
 
     // Treat the input as literal text, not a user-supplied regular expression.
-    const escapedName = [...name.trim()].map((char) => "\\\\^$.*+?()[]{}|".includes(char) ? "\\\\" + char : char).join("");
+    const escapedName = [...name.trim()].map((char) => "\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char).join("");
     const users = await User.find({
       _id: { $ne: req.user },
       $or: [
