@@ -122,7 +122,8 @@ const searchUser = async (req, res) => {
         .json({ success: false, message: "Search query is required" });
     }
 
-    const users = await User.find({
+    // Escape regex metacharacters so ordinary usernames never cause a regex error.
+    const safeName = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\    const users = await User.find({
       $or: [
         { username: { $regex: name, $options: "i" } },
         { email: { $regex: name, $options: "i" } },
@@ -132,6 +133,23 @@ const searchUser = async (req, res) => {
     const finalUsers = users.map(({ _id, name, avatar }) => ({
       _id,
       name,
+      avatar: avatar?.url || "",
+    }));");
+    const users = await User.find({
+      _id: { $ne: req.user },
+      $or: [
+        { username: { $regex: safeName, $options: "i" } },
+        { email: { $regex: safeName, $options: "i" } },
+      ],
+    })
+      .select("name username avatar")
+      .limit(20)
+      .lean();
+
+    const finalUsers = users.map(({ _id, name, avatar }) => ({
+      _id,
+      name,
+      username,
       avatar: avatar?.url || "",
     }));
 
